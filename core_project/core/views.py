@@ -2,6 +2,8 @@ from django.contrib.auth import authenticate, login
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 import json
+from django.utils.timezone import now
+from .models import Guard, Attendance
 
 # Create your views here.
 
@@ -30,5 +32,88 @@ def login_view(request):
                 return JsonResponse({'error': 'User account disabled'}, status=403)
         else:
             return JsonResponse({'error': 'Invalid credentials'}, status=401)
+    else:
+        return JsonResponse({'error': 'POST method required'}, status=405)
+
+@csrf_exempt
+def check_in_view(request):
+    if request.method == 'POST':
+        try:
+            data = json.loads(request.body)
+            biometric_id = data.get('biometric_id')
+            lat = data.get('latitude')
+            lng = data.get('longitude')
+            if not biometric_id or lat is None or lng is None:
+                raise KeyError
+        except (json.JSONDecodeError, KeyError):
+            return JsonResponse({'error': 'Invalid JSON or missing fields'}, status=400)
+
+        try:
+            guard = Guard.objects.get(biometric_id=biometric_id)
+        except Guard.DoesNotExist:
+            return JsonResponse({'error': 'Guard not found'}, status=404)
+
+        # Validate location (example: within 0.01 degrees of a fixed location)
+        allowed_lat = 40.7128  # Example latitude
+        allowed_lng = -74.0060  # Example longitude
+        if abs(lat - allowed_lat) > 0.01 or abs(lng - allowed_lng) > 0.01:
+            return JsonResponse({'error': 'Location validation failed'}, status=403)
+
+        today = now().date()
+        attendance, created = Attendance.objects.get_or_create(guard=guard, date=today)
+        if attendance.time_in:
+            return JsonResponse({'error': 'Already checked in'}, status=400)
+
+        attendance.time_in = now()
+        attendance.check_in_lat = lat
+        attendance.check_in_lng = lng
+        attendance.status = 'present'
+        attendance.save()
+
+        return JsonResponse({'message': 'Check-in successful', 'time_in': attendance.time_in})
+
+    else:
+        return JsonResponse({'error': 'POST method required'}, status=405)
+
+@csrf_exempt
+def check_out_view(request):
+    if request.method == 'POST':
+        try:
+            data = json.loads(request.body)
+            biometric_id = data.get('biometric_id')
+            lat = data.get('latitude')
+            lng = data.get('longitude')
+            if not biometric_id or lat is None or lng is None:
+                raise KeyError
+        except (json.JSONDecodeError, KeyError):
+            return JsonResponse({'error': 'Invalid JSON or missing fields'}, status=400)
+
+        try:
+            guard = Guard.objects.get(biometric_id=biometric_id)
+        except Guard.DoesNotExist:
+            return JsonResponse({'error': 'Guard not found'}, status=404)
+
+        # Validate location (example: within 0.01 degrees of a fixed location)
+        allowed_lat = 40.7128  # Example latitude
+        allowed_lng = -74.0060  # Example longitude
+        if abs(lat - allowed_lat) > 0.01 or abs(lng - allowed_lng) > 0.01:
+            return JsonResponse({'error': 'Location validation failed'}, status=403)
+
+        today = now().date()
+        try:
+            attendance = Attendance.objects.get(guard=guard, date=today)
+        except Attendance.DoesNotExist:
+            return JsonResponse({'error': 'No check-in record found for today'}, status=404)
+
+        if attendance.time_out:
+            return JsonResponse({'error': 'Already checked out'}, status=400)
+
+        attendance.time_out = now()
+        attendance.check_out_lat = lat
+        attendance.check_out_lng = lng
+        attendance.save()
+
+        return JsonResponse({'message': 'Check-out successful', 'time_out': attendance.time_out})
+
     else:
         return JsonResponse({'error': 'POST method required'}, status=405)
