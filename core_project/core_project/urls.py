@@ -21,6 +21,6 @@ from core.views import login_view, check_in_view, check_out_view
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/login/', login_view, name='login'),
-    path('api/check-in/', check_in_view, name='check_in'),
-    path('api/check-out/', check_out_view, name='check_out'),
+    path('api/attendance/checkin/', check_in_view, name='check_in'),
+    path('api/attendance/checkout/', check_out_view, name='check_out'),
 ]
